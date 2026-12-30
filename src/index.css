@@ -1,0 +1,83 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Barlow Condensed", "Impact", sans-serif;
+  --font-sans: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+  --color-carbon: #0E0E10;
+  --color-carbon-surface: #161619;
+  --color-carbon-elevated: #1D1D21;
+  --color-warm: #F6F1EA;
+  --color-warm-surface: #ECE5DB;
+  --color-warm-ink: #171513;
+  --color-warm-muted: #5B544C;
+  --color-ember: #FF5714;
+  --color-ember-hover: #E6480B;
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    background-color: var(--color-carbon);
+    color: var(--color-warm);
+    scroll-padding-top: 84px;
+  }
+
+  h1,
+  h2,
+  h3,
+  .font-display {
+    font-family: var(--font-display);
+  }
+}
+
+.text-balance {
+  text-wrap: balance;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Smooth compositor-only reveal animation */
+.reveal-base {
+  opacity: 0;
+  transform: translate3d(0, 18px, 0);
+  transition:
+    opacity 520ms cubic-bezier(0.16, 1, 0.3, 1),
+    transform 520ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.reveal-visible {
+  opacity: 1;
+  transform: translate3d(0, 0, 0);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  .reveal-base {
+    opacity: 1;
+    transform: none;
+    transition: none;
+  }
+}
+
+/* Subtle ember grain overlay without external assets */
+.charcoal-vignette {
+  background: radial-gradient(
+    ellipse 80% 60% at 72% 52%,
+    rgba(255, 87, 20, 0.14) 0%,
+    rgba(14, 14, 16, 0.4) 52%,
+    rgba(14, 14, 16, 0.94) 100%
+  );
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}

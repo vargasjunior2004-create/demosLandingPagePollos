@@ -1,0 +1,6 @@
+{
+  "name": "BRASA HOUSE",
+  "description": "Restaurante gastronómico especializado en pollo a la brasa, hamburguesas artesanales, alitas BBQ y combos para compartir. Ordena en línea por WhatsApp.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
