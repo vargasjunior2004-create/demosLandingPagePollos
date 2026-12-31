@@ -21,12 +21,12 @@ export function FoodImage({
   if (!src || failed) {
     return (
       <div
-        className="flex h-full w-full flex-col items-center justify-center gap-2 bg-gradient-to-br from-[#231914] via-[#171618] to-[#0E0E10] px-4 text-center"
+        className="flex h-full w-full flex-col items-center justify-center gap-2 bg-gradient-to-br from-[#2a1d16] via-[#1a1512] to-[#0e0c0b] px-4 text-center"
         role="img"
         aria-label={alt}
       >
-        <Flame className="h-7 w-7 text-[#FF5714]/80" aria-hidden="true" />
-        <span className="font-display text-lg font-bold tracking-wide text-[#F6F1EA]/90">
+        <Flame className="h-7 w-7 text-[#FF5A1F]" aria-hidden="true" />
+        <span className="font-display text-lg tracking-wide text-[#F7F1E7]/90">
           {fallbackTitle}
         </span>
       </div>
@@ -38,6 +38,7 @@ export function FoodImage({
       src={src}
       alt={alt}
       loading={loading}
+      draggable={false}
       referrerPolicy="no-referrer"
       onError={() => setFailed(true)}
       className={`h-full w-full object-cover ${className}`}

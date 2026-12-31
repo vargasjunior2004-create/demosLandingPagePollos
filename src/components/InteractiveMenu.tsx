@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ArrowLeft,
+  ArrowRight,
   Check,
-  ChevronLeft,
-  ChevronRight,
   CupSoda,
+  Flame,
   Plus,
   Utensils,
 } from 'lucide-react';
@@ -24,22 +25,110 @@ interface InteractiveMenuProps {
 
 type FilterCategory = 'todos' | MenuCategoryId;
 
+interface CarouselState {
+  canLeft: boolean;
+  canRight: boolean;
+  firstIndex: number;
+  visibleCount: number;
+  progress: number;
+}
+
+const INITIAL_CAROUSEL_STATE: CarouselState = {
+  canLeft: false,
+  canRight: false,
+  firstIndex: 0,
+  visibleCount: 1,
+  progress: 0,
+};
+
+const pad = (n: number) => String(n).padStart(2, '0');
+
+/** Width of one card plus the gap between cards, measured from the DOM. */
+function getStep(track: HTMLElement): number {
+  const cards = track.querySelectorAll<HTMLElement>('[data-carousel-card]');
+  if (cards.length === 0) return track.clientWidth;
+  const firstRect = cards[0].getBoundingClientRect();
+  if (cards.length === 1) return firstRect.width + 16;
+  const secondRect = cards[1].getBoundingClientRect();
+  return Math.max(1, secondRect.left - firstRect.left);
+}
+
+function getGap(track: HTMLElement): number {
+  const cards = track.querySelectorAll<HTMLElement>('[data-carousel-card]');
+  if (cards.length < 2) return 16;
+  const firstRect = cards[0].getBoundingClientRect();
+  const secondRect = cards[1].getBoundingClientRect();
+  return Math.max(0, secondRect.left - firstRect.right);
+}
+
+function AddButton({
+  item,
+  isAdded,
+  onClick,
+  className = '',
+}: {
+  item: ProductItem;
+  isAdded: boolean;
+  onClick: () => void;
+  className?: string;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-label={isAdded ? `${item.name} agregado al pedido` : `Agregar ${item.name} al pedido`}
+      className={`inline-flex h-11 shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-xl px-4 text-sm font-bold transition-colors duration-150 ${
+        isAdded
+          ? 'bg-[#2E7D4F] text-white'
+          : 'bg-[#1B1512] text-[#F7F1E7] hover:bg-[#FF5A1F] hover:text-[#1B1512]'
+      } ${className}`}
+    >
+      {isAdded ? (
+        <>
+          <Check className="h-4 w-4 shrink-0" aria-hidden="true" />
+          <span>Agregado</span>
+        </>
+      ) : (
+        <>
+          <Plus className="h-4 w-4 shrink-0" aria-hidden="true" />
+          <span>Agregar</span>
+        </>
+      )}
+    </button>
+  );
+}
+
 export function InteractiveMenu({
   onAddToCart,
   recentlyAddedId,
 }: InteractiveMenuProps) {
   const [activeCategory, setActiveCategory] = useState<FilterCategory>('todos');
+  const [carousel, setCarousel] = useState<CarouselState>(INITIAL_CAROUSEL_STATE);
   const trackRef = useRef<HTMLDivElement>(null);
-  const [canScrollLeft, setCanScrollLeft] = useState(false);
-  const [canScrollRight, setCanScrollRight] = useState(true);
-  const [activeSlideIndex, setActiveSlideIndex] = useState(0);
+  const rafRef = useRef<number | null>(null);
+  const suppressClickRef = useRef(false);
+  const dragRef = useRef<{
+    active: boolean;
+    moved: boolean;
+    pointerId: number;
+    startX: number;
+    startLeft: number;
+  }>({ active: false, moved: false, pointerId: -1, startX: 0, startLeft: 0 });
+
+  const categoryCounts = useMemo(() => {
+    const counts: Record<string, number> = { todos: MENU_PRODUCTS.length };
+    for (const category of MENU_CATEGORIES) {
+      counts[category.id] = MENU_PRODUCTS.filter((p) => p.category === category.id).length;
+    }
+    return counts;
+  }, []);
 
   const currentMeta = useMemo(() => {
     if (activeCategory === 'todos') {
       return {
         label: 'Todos',
         subtitle:
-          'Desliza toda nuestra carta: pollos al carbón, hamburguesas smash, alitas glaseadas, combos, bebidas y guarniciones.',
+          'Toda nuestra carta en un solo lugar: pollos al carbón, hamburguesas smash, alitas glaseadas, combos, bebidas y guarniciones.',
       };
     }
     return MENU_CATEGORIES.find((c) => c.id === activeCategory) || MENU_CATEGORIES[0];
@@ -50,191 +139,291 @@ export function InteractiveMenu({
     return MENU_PRODUCTS.filter((p) => p.category === activeCategory);
   }, [activeCategory]);
 
-  const updateScrollState = useCallback(() => {
+  const updateCarouselState = useCallback(() => {
     const el = trackRef.current;
     if (!el) return;
 
-    const maxScroll = el.scrollWidth - el.clientWidth;
-    setCanScrollLeft(el.scrollLeft > 4);
-    setCanScrollRight(maxScroll - el.scrollLeft > 4);
+    const total = visibleProducts.length;
+    const maxScroll = Math.max(0, el.scrollWidth - el.clientWidth);
+    const step = getStep(el);
+    const gap = getGap(el);
+    const visibleCount = Math.max(
+      1,
+      Math.min(total, Math.round((el.clientWidth + gap) / step)),
+    );
 
-    const firstCard = el.querySelector<HTMLElement>('[data-carousel-card]');
-    if (firstCard && firstCard.offsetWidth > 0) {
-      const gap = 24;
-      const step = firstCard.offsetWidth + gap;
-      const approxIndex = Math.round(el.scrollLeft / step);
-      setActiveSlideIndex(Math.min(Math.max(approxIndex, 0), visibleProducts.length - 1));
-    }
+    const firstIndex = Math.max(
+      0,
+      Math.min(total - 1, Math.round(el.scrollLeft / step)),
+    );
+    const progress = maxScroll <= 2 ? 1 : Math.max(0, Math.min(1, el.scrollLeft / maxScroll));
+
+    setCarousel((prev) => {
+      const next: CarouselState = {
+        canLeft: el.scrollLeft > 3,
+        canRight: maxScroll - el.scrollLeft > 3,
+        firstIndex,
+        visibleCount,
+        progress,
+      };
+      if (
+        prev.canLeft === next.canLeft &&
+        prev.canRight === next.canRight &&
+        prev.firstIndex === next.firstIndex &&
+        prev.visibleCount === next.visibleCount &&
+        Math.abs(prev.progress - next.progress) < 0.002
+      ) {
+        return prev;
+      }
+      return next;
+    });
   }, [visibleProducts.length]);
 
+  const scheduleUpdate = useCallback(() => {
+    if (rafRef.current !== null) return;
+    rafRef.current = window.requestAnimationFrame(() => {
+      rafRef.current = null;
+      updateCarouselState();
+    });
+  }, [updateCarouselState]);
+
+  // Reset the track whenever the category changes and observe size changes.
   useEffect(() => {
     const el = trackRef.current;
     if (!el) return;
 
     el.scrollTo({ left: 0, behavior: 'auto' });
-    setActiveSlideIndex(0);
+    setCarousel({ ...INITIAL_CAROUSEL_STATE, canRight: visibleProducts.length > 1 });
 
-    const raf = requestAnimationFrame(updateScrollState);
-    const resizeObserver = new ResizeObserver(updateScrollState);
+    const raf = window.requestAnimationFrame(updateCarouselState);
+    const resizeObserver = new ResizeObserver(() => updateCarouselState());
     resizeObserver.observe(el);
 
     return () => {
-      cancelAnimationFrame(raf);
+      window.cancelAnimationFrame(raf);
       resizeObserver.disconnect();
     };
-  }, [activeCategory, updateScrollState]);
+  }, [activeCategory, updateCarouselState, visibleProducts.length]);
 
-  const scrollTrackBy = useCallback((direction: 'prev' | 'next') => {
-    const el = trackRef.current;
-    if (!el) return;
-
-    const firstCard = el.querySelector<HTMLElement>('[data-carousel-card]');
-    const cardWidth = firstCard ? firstCard.offsetWidth + 24 : el.clientWidth * 0.85;
-    const distance = direction === 'next' ? cardWidth : -cardWidth;
-
-    el.scrollBy({
-      left: distance,
-      behavior: 'smooth',
-    });
+  useEffect(() => {
+    return () => {
+      if (rafRef.current !== null) window.cancelAnimationFrame(rafRef.current);
+    };
   }, []);
 
-  const scrollToCard = useCallback((index: number) => {
-    const el = trackRef.current;
-    if (!el) return;
-    const cards = el.querySelectorAll<HTMLElement>('[data-carousel-card]');
-    const target = cards[index];
-    if (!target) return;
-    el.scrollTo({
-      left: target.offsetLeft - el.offsetLeft,
-      behavior: 'smooth',
-    });
-  }, []);
+  const scrollByCards = useCallback(
+    (direction: 'prev' | 'next') => {
+      const el = trackRef.current;
+      if (!el) return;
 
-  const progressRatio =
-    visibleProducts.length > 1
-      ? Math.min(1, (activeSlideIndex + 1) / visibleProducts.length)
-      : 1;
+      const step = getStep(el);
+      const maxScroll = Math.max(0, el.scrollWidth - el.clientWidth);
+      const current = Math.round(el.scrollLeft / step);
+      const targetIndex = Math.max(
+        0,
+        Math.min(visibleProducts.length - 1, current + (direction === 'next' ? 1 : -1)),
+      );
+      const left = Math.min(targetIndex * step, maxScroll);
+
+      el.scrollTo({ left, behavior: 'smooth' });
+    },
+    [visibleProducts.length],
+  );
+
+  // Desktop pointer drag-to-scroll (touch devices already swipe natively).
+  const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.pointerType !== 'mouse' || e.button !== 0 || !trackRef.current) return;
+    dragRef.current = {
+      active: true,
+      moved: false,
+      pointerId: e.pointerId,
+      startX: e.clientX,
+      startLeft: trackRef.current.scrollLeft,
+    };
+  };
+
+  const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const drag = dragRef.current;
+    const el = trackRef.current;
+    if (!drag.active || !el || e.pointerId !== drag.pointerId) return;
+
+    const dx = e.clientX - drag.startX;
+    if (!drag.moved) {
+      if (Math.abs(dx) < 6) return;
+      drag.moved = true;
+      el.setPointerCapture(drag.pointerId);
+      el.style.scrollSnapType = 'none';
+    }
+    el.scrollLeft = drag.startLeft - dx;
+  };
+
+  const finishDrag = (e: React.PointerEvent<HTMLDivElement>) => {
+    const drag = dragRef.current;
+    const el = trackRef.current;
+    if (!drag.active || !el || e.pointerId !== drag.pointerId) return;
+    drag.active = false;
+
+    if (!drag.moved) return;
+
+    el.style.scrollSnapType = '';
+    if (el.hasPointerCapture(drag.pointerId)) {
+      el.releasePointerCapture(drag.pointerId);
+    }
+
+    // Block the click that follows a drag so add buttons are not triggered by accident.
+    suppressClickRef.current = true;
+    window.setTimeout(() => {
+      suppressClickRef.current = false;
+    }, 0);
+
+    const step = getStep(el);
+    const maxScroll = Math.max(0, el.scrollWidth - el.clientWidth);
+    const nearest = Math.round(el.scrollLeft / step);
+    el.scrollTo({ left: Math.min(nearest * step, maxScroll), behavior: 'smooth' });
+  };
+
+  const total = visibleProducts.length;
+  const rangeStart = Math.min(total, carousel.firstIndex + 1);
+  const rangeEnd = Math.min(total, carousel.firstIndex + carousel.visibleCount);
+  const counterLabel =
+    carousel.visibleCount > 1 && rangeEnd > rangeStart
+      ? `${pad(rangeStart)}–${pad(rangeEnd)} / ${pad(total)}`
+      : `${pad(rangeStart)} / ${pad(total)}`;
+
+  const arrowClass = (enabled: boolean) =>
+    `inline-flex h-13 w-13 shrink-0 items-center justify-center rounded-full border transition-colors duration-150 ${
+      enabled
+        ? 'cursor-pointer border-[#1B1512]/15 bg-white text-[#1B1512] hover:border-[#1B1512] hover:bg-[#1B1512] hover:text-[#F7F1E7]'
+        : 'cursor-not-allowed border-[#1B1512]/8 bg-transparent text-[#1B1512]/25'
+    }`;
 
   return (
     <section
       id="menu"
       aria-labelledby="menu-heading"
-      className="bg-[#F6F1EA] py-20 text-[#171513] sm:py-24 lg:py-28"
+      className="bg-[#F7F1E7] py-20 text-[#1B1512] sm:py-24 lg:py-28"
     >
       <div className="mx-auto max-w-7xl px-5 sm:px-8 lg:px-10">
-        <Reveal className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+        <Reveal className="flex flex-col gap-5 sm:flex-row sm:items-end sm:justify-between">
           <div>
-            <p className="text-xs font-semibold tracking-[0.14em] text-[#C8420C]">
-              Menú digital
-            </p>
+            <p className="text-[13px] font-bold text-[#C23A0A]">Menú digital</p>
             <h2
               id="menu-heading"
-              className="mt-2 font-display text-[clamp(2.25rem,4.5vw,3.5rem)] leading-[0.98] font-bold text-[#171513] text-balance"
+              className="mt-2.5 max-w-2xl font-display text-[clamp(2.1rem,4.2vw,3.4rem)] leading-[1.04] text-[#1B1512] text-balance"
             >
               Explora nuestra carta al fuego
             </h2>
           </div>
-          <p className="max-w-md text-sm leading-relaxed text-[#5B544C]">
-            Desliza o usa las flechas para recorrer cada plato. Precios finales en bolivianos (Bs).
+          <p className="max-w-md text-[15px] leading-relaxed text-[#62564C]">
+            Elige una categoría y desliza los platos. Precios finales en bolivianos (Bs).
           </p>
         </Reveal>
 
-        {/* Interactive Category Tabs */}
+        {/* Category tabs with live counts */}
         <div
           role="tablist"
           aria-label="Categorías del menú"
-          className="no-scrollbar mt-10 flex gap-2 overflow-x-auto border-b border-[#171513]/14 pb-3"
+          className="no-scrollbar -mx-5 mt-9 flex gap-2 overflow-x-auto px-5 pb-1 sm:mx-0 sm:flex-wrap sm:px-0"
         >
-          <button
-            role="tab"
-            type="button"
-            aria-selected={activeCategory === 'todos'}
-            onClick={() => setActiveCategory('todos')}
-            className={`h-10 cursor-pointer rounded-sm px-5 text-sm font-semibold transition-colors duration-150 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF5714] ${
-              activeCategory === 'todos'
-                ? 'bg-[#171513] text-[#F6F1EA]'
-                : 'bg-transparent text-[#5B544C] hover:bg-[#ECE5DB] hover:text-[#171513]'
-            }`}
-          >
-            Todos
-          </button>
-
-          {MENU_CATEGORIES.map((category) => {
-            const isActive = activeCategory === category.id;
+          {[
+            { id: 'todos' as FilterCategory, label: 'Todos' },
+            ...MENU_CATEGORIES.map((c) => ({ id: c.id as FilterCategory, label: c.label })),
+          ].map((tab) => {
+            const isActive = activeCategory === tab.id;
             return (
               <button
-                key={category.id}
+                key={tab.id}
                 role="tab"
                 type="button"
                 aria-selected={isActive}
-                onClick={() => setActiveCategory(category.id)}
-                className={`h-10 cursor-pointer rounded-sm px-5 text-sm font-semibold transition-colors duration-150 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF5714] ${
+                aria-controls="menu-carousel-track"
+                onClick={() => setActiveCategory(tab.id)}
+                className={`inline-flex h-11 shrink-0 cursor-pointer items-center gap-2 rounded-full border px-4 text-sm font-semibold transition-colors duration-150 ${
                   isActive
-                    ? 'bg-[#171513] text-[#F6F1EA]'
-                    : 'bg-transparent text-[#5B544C] hover:bg-[#ECE5DB] hover:text-[#171513]'
+                    ? 'border-[#1B1512] bg-[#1B1512] text-[#F7F1E7]'
+                    : 'border-[#1B1512]/12 bg-white/55 text-[#62564C] hover:border-[#1B1512]/30 hover:bg-white hover:text-[#1B1512]'
                 }`}
               >
-                {category.label}
+                <span>{tab.label}</span>
+                <span
+                  className={`inline-flex h-5 min-w-5 items-center justify-center rounded-full px-1.5 text-[11px] font-bold tabular-nums ${
+                    isActive
+                      ? 'bg-[#FF5A1F] text-[#1B1512]'
+                      : 'bg-[#1B1512]/7 text-[#62564C]'
+                  }`}
+                >
+                  {categoryCounts[tab.id]}
+                </span>
               </button>
             );
           })}
         </div>
 
-        {/* Subtitle & Carousel Controls */}
-        <div className="mt-6 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-          <div className="min-w-0">
-            <p className="text-sm font-medium text-[#5B544C]">
-              {currentMeta.subtitle}
-            </p>
-            <p className="mt-1 text-xs font-medium text-[#5B544C]/85 tabular-nums">
-              {visibleProducts.length}{' '}
-              {visibleProducts.length === 1 ? 'opción disponible' : 'opciones disponibles'}
-            </p>
-          </div>
+        {/* Category subtitle + round carousel arrows */}
+        <div className="mt-7 flex flex-wrap items-end justify-between gap-5">
+          <p className="min-w-0 max-w-xl text-[15px] leading-relaxed text-[#62564C]">
+            <span className="font-bold text-[#1B1512]">{currentMeta.label}.</span>{' '}
+            {currentMeta.subtitle}
+          </p>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-2.5">
             <button
               type="button"
-              onClick={() => scrollTrackBy('prev')}
-              disabled={!canScrollLeft}
+              onClick={() => scrollByCards('prev')}
+              disabled={!carousel.canLeft}
               aria-label="Ver platos anteriores"
-              className="inline-flex h-10 w-10 cursor-pointer items-center justify-center rounded-sm border border-[#171513]/20 bg-white/80 text-[#171513] transition-colors hover:border-[#FF5714] hover:bg-[#FF5714] hover:text-[#F6F1EA] disabled:cursor-not-allowed disabled:opacity-35 disabled:hover:border-[#171513]/20 disabled:hover:bg-white/80 disabled:hover:text-[#171513] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF5714]"
+              aria-controls="menu-carousel-track"
+              className={arrowClass(carousel.canLeft)}
             >
-              <ChevronLeft className="h-5 w-5" aria-hidden="true" />
+              <ArrowLeft className="h-5 w-5" aria-hidden="true" />
             </button>
             <button
               type="button"
-              onClick={() => scrollTrackBy('next')}
-              disabled={!canScrollRight}
+              onClick={() => scrollByCards('next')}
+              disabled={!carousel.canRight}
               aria-label="Ver siguientes platos"
-              className="inline-flex h-10 w-10 cursor-pointer items-center justify-center rounded-sm border border-[#171513]/20 bg-white/80 text-[#171513] transition-colors hover:border-[#FF5714] hover:bg-[#FF5714] hover:text-[#F6F1EA] disabled:cursor-not-allowed disabled:opacity-35 disabled:hover:border-[#171513]/20 disabled:hover:bg-white/80 disabled:hover:text-[#171513] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF5714]"
+              aria-controls="menu-carousel-track"
+              className={arrowClass(carousel.canRight)}
             >
-              <ChevronRight className="h-5 w-5" aria-hidden="true" />
+              <ArrowRight className="h-5 w-5" aria-hidden="true" />
             </button>
           </div>
         </div>
 
-        {/* Scroll-Snap Carousel Track */}
+        {/* Swipeable / draggable carousel track */}
         <div
+          id="menu-carousel-track"
           ref={trackRef}
           role="tabpanel"
           aria-label={`Carrusel de ${currentMeta.label}`}
-          onScroll={updateScrollState}
+          onScroll={scheduleUpdate}
+          onPointerDown={handlePointerDown}
+          onPointerMove={handlePointerMove}
+          onPointerUp={finishDrag}
+          onPointerCancel={finishDrag}
+          onClickCapture={(e) => {
+            if (suppressClickRef.current) {
+              e.preventDefault();
+              e.stopPropagation();
+            }
+          }}
           onKeyDown={(e) => {
             if (e.key === 'ArrowRight') {
               e.preventDefault();
-              scrollTrackBy('next');
+              scrollByCards('next');
             } else if (e.key === 'ArrowLeft') {
               e.preventDefault();
-              scrollTrackBy('prev');
+              scrollByCards('prev');
             }
           }}
           tabIndex={0}
-          className="no-scrollbar mt-7 flex snap-x snap-mandatory gap-6 overflow-x-auto pb-4 scroll-smooth focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF5714] focus-visible:ring-offset-4 focus-visible:ring-offset-[#F6F1EA]"
+          className="no-scrollbar -mx-5 mt-6 flex snap-x snap-mandatory select-none gap-5 overflow-x-auto px-5 pb-2 scroll-pl-5 sm:mx-0 sm:gap-5 sm:px-0 sm:scroll-pl-0 lg:gap-6"
         >
           {visibleProducts.map((item) => {
             const isAdded = recentlyAddedId === item.id;
             const useTypographicCard = Boolean(item.isTextCard || !item.image);
+            const cardWidth =
+              'w-[86%] shrink-0 snap-start sm:w-[calc(50%-10px)] lg:w-[calc(33.333%-16px)]';
 
             if (useTypographicCard) {
               const Icon = item.category === 'bebidas' ? CupSoda : Utensils;
@@ -242,59 +431,46 @@ export function InteractiveMenu({
                 <article
                   key={item.id}
                   data-carousel-card
-                  className="group flex w-[85%] shrink-0 snap-start flex-col justify-between rounded-sm border border-[#171513]/12 bg-[#ECE5DB]/70 p-6 transition-transform duration-200 hover:-translate-y-0.5 hover:bg-[#ECE5DB] sm:w-[calc(50%-12px)] lg:w-[calc(33.333%-16px)]"
+                  className={`group relative flex flex-col overflow-hidden rounded-3xl border border-[#1B1512]/8 bg-[#EFE6D7] p-6 transition-[transform,border-color,box-shadow] duration-200 hover:-translate-y-1 hover:border-[#1B1512]/16 hover:shadow-[0_20px_40px_-24px_rgba(27,21,18,0.35)] ${cardWidth}`}
                 >
-                  <div>
-                    <div className="flex items-center justify-between gap-4 border-b border-[#171513]/10 pb-4">
-                      <span className="text-xs font-medium text-[#C8420C]">
-                        {item.accentNote || item.categoryLabel}
-                      </span>
-                      <Icon
-                        className="h-5 w-5 text-[#171513]/45 transition-colors group-hover:text-[#FF5714]"
-                        aria-hidden="true"
-                      />
-                    </div>
+                  <Icon
+                    aria-hidden="true"
+                    className="pointer-events-none absolute -right-6 -bottom-7 h-44 w-44 -rotate-12 text-[#1B1512]/[0.06] transition-colors duration-300 group-hover:text-[#C23A0A]/[0.12]"
+                  />
 
-                    <div className="mt-5 flex items-baseline justify-between gap-4">
-                      <h3 className="font-display text-2xl font-bold text-[#171513]">
-                        {item.name}
-                      </h3>
-                      <span className="text-lg font-bold text-[#171513] tabular-nums shrink-0">
-                        {formatBs(item.price)}
-                      </span>
-                    </div>
+                  <div className="relative flex items-start justify-between gap-4">
+                    <span className="inline-flex items-center gap-1.5 rounded-full bg-[#FF5A1F]/12 px-3 py-1.5 text-xs font-bold text-[#A53007]">
+                      <Flame className="h-3.5 w-3.5" aria-hidden="true" />
+                      {item.accentNote || item.categoryLabel}
+                    </span>
+                    <span className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-[#1B1512] text-[#F7F1E7]">
+                      <Icon className="h-5 w-5" aria-hidden="true" />
+                    </span>
+                  </div>
 
-                    <p className="mt-2.5 text-sm leading-relaxed text-[#5B544C]">
+                  <div className="relative mt-6 flex flex-1 flex-col">
+                    <span className="text-xs font-semibold text-[#62564C]">
+                      {item.categoryLabel}
+                    </span>
+                    <h3 className="mt-1.5 font-display text-[1.5rem] leading-[1.12] text-[#1B1512]">
+                      {item.name}
+                    </h3>
+                    <p className="mt-2.5 text-sm leading-relaxed text-[#62564C]">
                       {item.description}
                     </p>
                     {item.servings && (
-                      <p className="mt-3 text-xs font-medium text-[#5B544C]/85">
+                      <p className="mt-3 text-xs font-medium text-[#62564C]/85">
                         Presentación: {item.servings}
                       </p>
                     )}
                   </div>
 
-                  <button
-                    type="button"
-                    onClick={() => onAddToCart(item)}
-                    className={`mt-6 inline-flex h-10 w-full cursor-pointer items-center justify-center gap-2 rounded-sm px-4 text-sm font-semibold transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF5714] ${
-                      isAdded
-                        ? 'bg-[#215A38] text-[#F6F1EA]'
-                        : 'bg-[#171513] text-[#F6F1EA] hover:bg-[#FF5714]'
-                    }`}
-                  >
-                    {isAdded ? (
-                      <>
-                        <Check className="h-4 w-4 shrink-0" aria-hidden="true" />
-                        <span>Agregado</span>
-                      </>
-                    ) : (
-                      <>
-                        <Plus className="h-4 w-4 shrink-0" aria-hidden="true" />
-                        <span>Agregar al pedido</span>
-                      </>
-                    )}
-                  </button>
+                  <div className="relative mt-5 flex items-center justify-between gap-3 border-t border-[#1B1512]/10 pt-4">
+                    <span className="font-display text-[1.55rem] leading-none text-[#1B1512] tabular-nums">
+                      {formatBs(item.price)}
+                    </span>
+                    <AddButton item={item} isAdded={isAdded} onClick={() => onAddToCart(item)} />
+                  </div>
                 </article>
               );
             }
@@ -303,111 +479,80 @@ export function InteractiveMenu({
               <article
                 key={item.id}
                 data-carousel-card
-                className="group flex w-[85%] shrink-0 snap-start flex-col overflow-hidden rounded-sm border border-[#171513]/10 bg-white/85 transition-transform duration-200 hover:-translate-y-0.5 hover:shadow-lg hover:shadow-[#171513]/8 sm:w-[calc(50%-12px)] lg:w-[calc(33.333%-16px)]"
+                className={`group flex flex-col overflow-hidden rounded-3xl border border-[#1B1512]/8 bg-white transition-[transform,border-color,box-shadow] duration-200 hover:-translate-y-1 hover:border-[#1B1512]/16 hover:shadow-[0_20px_40px_-24px_rgba(27,21,18,0.35)] ${cardWidth}`}
               >
-                <div className="aspect-[4/3] w-full overflow-hidden bg-[#171513]">
+                <div className="relative aspect-[4/3] w-full shrink-0 overflow-hidden bg-[#161311]">
                   <FoodImage
                     src={item.image}
                     alt={item.imageAlt || item.name}
                     fallbackTitle={item.name}
-                    className={`transition-transform duration-500 ease-out group-hover:scale-[1.05] ${
+                    className={`transition-transform duration-700 ease-out group-hover:scale-[1.05] ${
                       item.imageClassName || ''
                     }`}
                   />
+                  {item.tag && (
+                    <span className="absolute left-4 top-4 inline-flex items-center gap-1.5 rounded-full bg-[#F7F1E7]/95 px-3 py-1.5 text-xs font-bold text-[#1B1512] shadow-sm">
+                      <Flame className="h-3.5 w-3.5 text-[#C23A0A]" aria-hidden="true" />
+                      {item.tag}
+                    </span>
+                  )}
                 </div>
 
-                <div className="flex flex-1 flex-col p-5">
-                  <div className="flex items-center gap-2 text-xs text-[#5B544C]">
-                    <span className="font-semibold text-[#C8420C]">
-                      {item.tag || item.categoryLabel}
-                    </span>
+                <div className="flex flex-1 flex-col p-5 sm:p-6">
+                  <div className="flex items-center justify-between gap-3 text-xs">
+                    <span className="font-semibold text-[#62564C]">{item.categoryLabel}</span>
                     {item.servings && (
-                      <>
-                        <span aria-hidden="true">·</span>
-                        <span>{item.servings}</span>
-                      </>
+                      <span className="rounded-full bg-[#EFE6D7] px-2.5 py-1 font-medium text-[#62564C]">
+                        {item.servings}
+                      </span>
                     )}
                   </div>
 
-                  <div className="mt-1.5 flex items-baseline justify-between gap-3">
-                    <h3 className="font-display text-2xl font-bold leading-tight text-[#171513]">
-                      {item.name}
-                    </h3>
-                    <div className="flex items-baseline gap-1.5 shrink-0">
-                      {item.originalPrice && (
-                        <span className="text-xs text-[#5B544C]/65 line-through tabular-nums">
-                          {formatBs(item.originalPrice)}
-                        </span>
-                      )}
-                      <span className="text-base font-bold text-[#171513] tabular-nums">
-                        {formatBs(item.price)}
-                      </span>
-                    </div>
-                  </div>
-
-                  <p className="mt-2 flex-1 text-sm leading-relaxed text-[#5B544C]">
+                  <h3 className="mt-3 font-display text-[1.45rem] leading-[1.12] text-[#1B1512]">
+                    {item.name}
+                  </h3>
+                  <p className="mt-2 line-clamp-2 text-sm leading-relaxed text-[#62564C]">
                     {item.description}
                   </p>
 
-                  <button
-                    type="button"
-                    onClick={() => onAddToCart(item)}
-                    className={`mt-5 inline-flex h-10 w-full cursor-pointer items-center justify-center gap-2 rounded-sm px-4 text-sm font-semibold transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF5714] ${
-                      isAdded
-                        ? 'bg-[#215A38] text-[#F6F1EA]'
-                        : 'bg-[#171513] text-[#F6F1EA] hover:bg-[#FF5714]'
-                    }`}
-                  >
-                    {isAdded ? (
-                      <>
-                        <Check className="h-4 w-4 shrink-0" aria-hidden="true" />
-                        <span>Agregado</span>
-                      </>
-                    ) : (
-                      <>
-                        <Plus className="h-4 w-4 shrink-0" aria-hidden="true" />
-                        <span>Agregar</span>
-                      </>
-                    )}
-                  </button>
+                  <div className="mt-auto flex items-center justify-between gap-3 border-t border-[#1B1512]/8 pt-4">
+                    <div className="flex items-baseline gap-2">
+                      <span className="font-display text-[1.55rem] leading-none text-[#1B1512] tabular-nums">
+                        {formatBs(item.price)}
+                      </span>
+                      {item.originalPrice && (
+                        <span className="text-xs font-medium text-[#62564C]/70 line-through tabular-nums">
+                          {formatBs(item.originalPrice)}
+                        </span>
+                      )}
+                    </div>
+                    <AddButton item={item} isAdded={isAdded} onClick={() => onAddToCart(item)} />
+                  </div>
                 </div>
               </article>
             );
           })}
         </div>
 
-        {/* Carousel Progress & Quick Indicators */}
-        {visibleProducts.length > 1 && (
-          <div className="mt-4 flex items-center justify-between gap-4">
-            <div className="h-[2px] flex-1 overflow-hidden bg-[#171513]/12">
+        {/* Progress rail + visible range counter (replaces the noisy dot cloud) */}
+        {total > 1 && (
+          <div className="mt-5 flex items-center gap-4">
+            <div
+              role="progressbar"
+              aria-label="Avance del carrusel"
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={Math.round(carousel.progress * 100)}
+              className="h-1.5 flex-1 overflow-hidden rounded-full bg-[#1B1512]/10"
+            >
               <div
-                className="h-full origin-left bg-[#FF5714] transition-transform duration-300 ease-out"
-                style={{ transform: `scaleX(${progressRatio})` }}
+                className="h-full origin-left rounded-full bg-[#FF5A1F] transition-transform duration-150 ease-out"
+                style={{ transform: `scaleX(${Math.max(0.02, carousel.progress)})` }}
               />
             </div>
-
-            <div className="flex items-center gap-1.5 shrink-0">
-              {visibleProducts.map((item, idx) => {
-                const isCurrent = idx === activeSlideIndex;
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    aria-label={`Ir a ${item.name}`}
-                    onClick={() => scrollToCard(idx)}
-                    className={`h-2 cursor-pointer rounded-full transition-all duration-200 ${
-                      isCurrent
-                        ? 'w-5 bg-[#FF5714]'
-                        : 'w-2 bg-[#171513]/22 hover:bg-[#171513]/45'
-                    } ${visibleProducts.length > 10 ? 'hidden sm:block' : ''}`}
-                  />
-                );
-              })}
-              <span className="ml-2 text-xs font-semibold text-[#5B544C] tabular-nums">
-                {String(activeSlideIndex + 1).padStart(2, '0')} /{' '}
-                {String(visibleProducts.length).padStart(2, '0')}
-              </span>
-            </div>
+            <span className="shrink-0 text-sm font-bold text-[#62564C] tabular-nums">
+              {counterLabel}
+            </span>
           </div>
         )}
       </div>
