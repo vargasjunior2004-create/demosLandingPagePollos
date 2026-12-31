@@ -109,7 +109,7 @@ export default function App() {
   }, []);
 
   return (
-    <div className="min-h-screen overflow-x-clip bg-[#0E0E10] text-[#F6F1EA]">
+    <div className="min-h-screen overflow-x-clip bg-[#0E0C0B] text-[#F7F1E7]">
       <Navbar
         cartCount={cartCount}
         onOpenCart={() => setIsCartOpen(true)}

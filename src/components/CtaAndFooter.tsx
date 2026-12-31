@@ -1,4 +1,14 @@
-import { Clock, Instagram, MapPin, MessageCircle, Phone } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import {
+  ArrowUpRight,
+  Clock,
+  Flame,
+  Instagram,
+  MapPin,
+  MessageCircle,
+  Phone,
+  ShoppingBag,
+} from 'lucide-react';
 import { buildWhatsAppUrl, RESTAURANT_INFO } from '../data/menu';
 import { Reveal } from './Reveal';
 
@@ -7,54 +17,115 @@ interface CtaAndFooterProps {
   cartCount: number;
 }
 
+const MARQUEE_ITEMS = [
+  'Pollo a la brasa',
+  'Alitas BBQ',
+  'Hamburguesas smash',
+  'Combos para compartir',
+  'Papas rústicas',
+  'Pide por WhatsApp',
+];
+
+const FOOTER_LINKS = [
+  { href: '#inicio', label: 'Inicio' },
+  { href: '#menu', label: 'Menú' },
+  { href: '#promociones', label: 'Promociones' },
+  { href: '#nosotros', label: 'Nosotros' },
+];
+
+function Marquee() {
+  return (
+    <div
+      aria-hidden="true"
+      className="marquee overflow-hidden border-t border-[#F7F1E7]/10 bg-[#0E0C0B] py-5"
+    >
+      <div className="marquee-track flex w-max items-center">
+        {[0, 1].map((copy) => (
+          <div key={copy} className="flex shrink-0 items-center">
+            {MARQUEE_ITEMS.map((text) => (
+              <span key={`${copy}-${text}`} className="flex items-center">
+                <span className="whitespace-nowrap px-6 font-display text-[1.45rem] leading-none text-[#F7F1E7] sm:px-8 sm:text-[1.85rem]">
+                  {text}
+                </span>
+                <Flame className="h-4 w-4 shrink-0 text-[#FF5A1F]" />
+              </span>
+            ))}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 export function CtaAndFooter({ onOpenCart, cartCount }: CtaAndFooterProps) {
+  const [showFloat, setShowFloat] = useState(false);
+
   const directWhatsappUrl = buildWhatsAppUrl(
     'Hola BRASA HOUSE, quiero hacer un pedido ahora mismo.',
   );
 
+  useEffect(() => {
+    const onScroll = () => {
+      setShowFloat(window.scrollY > window.innerHeight * 0.72);
+    };
+    onScroll();
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, []);
+
   return (
     <>
-      {/* High-Impact CTA Section */}
+      {/* High-impact CTA */}
       <section
         aria-labelledby="cta-heading"
-        className="relative overflow-hidden bg-[#FF5714] py-20 text-[#F6F1EA] sm:py-24"
+        className="relative overflow-hidden bg-[#FF5A1F] py-20 text-[#1B1512] sm:py-24"
       >
-        <div
+        <Flame
           aria-hidden="true"
-          className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_85%_20%,rgba(255,255,255,0.16),transparent_48%)]"
+          className="pointer-events-none absolute -top-12 -right-10 h-[26rem] w-[26rem] rotate-12 text-[#1B1512]/[0.07]"
         />
+        <Flame
+          aria-hidden="true"
+          className="pointer-events-none absolute -bottom-32 right-28 hidden h-72 w-72 -rotate-12 text-[#F7F1E7]/10 lg:block"
+        />
+
         <div className="relative mx-auto max-w-7xl px-5 sm:px-8 lg:px-10">
-          <Reveal className="flex flex-col items-start justify-between gap-8 lg:flex-row lg:items-center">
-            <div className="max-w-2xl">
+          <Reveal className="flex flex-col gap-10 lg:flex-row lg:items-end lg:justify-between">
+            <div className="max-w-3xl">
+              <p className="text-sm font-bold text-[#1B1512]">
+                Pide en línea o por WhatsApp
+              </p>
               <h2
                 id="cta-heading"
-                className="font-display text-[clamp(2.85rem,6vw,4.75rem)] leading-[0.94] font-extrabold text-[#F6F1EA] text-balance"
+                className="mt-3 font-display text-[clamp(2.9rem,6.8vw,5.5rem)] leading-[0.96] text-[#1B1512] text-balance"
               >
                 ¿Ya tienes hambre?
               </h2>
-              <p className="mt-3 text-lg font-medium text-[#F6F1EA]/92 sm:text-xl">
-                Tu próximo antojo está a un clic de distancia.
+              <p className="mt-4 max-w-xl text-lg font-medium text-[#1B1512]/85">
+                Tu próximo antojo sale de la brasa directo a tu mesa.
               </p>
             </div>
 
-            <div className="flex flex-wrap items-center gap-3.5">
+            <div className="flex w-full flex-col gap-3 sm:w-auto sm:flex-row lg:flex-col xl:flex-row">
               <a
                 href={directWhatsappUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex h-13 items-center justify-center gap-2.5 rounded-sm bg-[#0E0E10] px-8 text-sm font-bold tracking-wide text-[#F6F1EA] transition-colors duration-150 hover:bg-[#1D1D21] whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F6F1EA]"
+                className="btn btn-ink h-14 gap-2.5 px-7 text-base font-bold"
               >
-                <MessageCircle className="h-5 w-5 shrink-0" aria-hidden="true" />
-                <span>Ordenar por WhatsApp</span>
+                <MessageCircle className="h-5 w-5 shrink-0 text-[#FF7A42]" aria-hidden="true" />
+                <span>Pedir por WhatsApp</span>
+                <ArrowUpRight className="h-4 w-4 shrink-0 opacity-70" aria-hidden="true" />
               </a>
 
               {cartCount > 0 && (
                 <button
                   type="button"
                   onClick={onOpenCart}
-                  className="inline-flex h-13 cursor-pointer items-center justify-center rounded-sm border border-[#F6F1EA]/70 px-6 text-sm font-semibold text-[#F6F1EA] transition-colors hover:bg-[#F6F1EA] hover:text-[#171513] whitespace-nowrap shrink-0"
+                  className="btn h-14 cursor-pointer gap-2 rounded-2xl border-2 border-[#1B1512]/30 bg-transparent px-6 text-base font-bold text-[#1B1512] hover:border-[#1B1512] hover:bg-[#1B1512] hover:text-[#F7F1E7]"
                 >
-                  Ver carrito ({cartCount})
+                  <ShoppingBag className="h-5 w-5 shrink-0" aria-hidden="true" />
+                  <span>Ver mi pedido ({cartCount})</span>
                 </button>
               )}
             </div>
@@ -62,58 +133,59 @@ export function CtaAndFooter({ onOpenCart, cartCount }: CtaAndFooterProps) {
         </div>
       </section>
 
+      <Marquee />
+
       {/* Footer */}
-      <footer
-        id="contacto"
-        className="border-t border-[#F6F1EA]/12 bg-[#0E0E10] pt-16 pb-10 text-[#F6F1EA]"
-      >
+      <footer id="contacto" className="bg-[#0E0C0B] pt-16 text-[#F7F1E7]">
         <div className="mx-auto max-w-7xl px-5 sm:px-8 lg:px-10">
           <div className="grid grid-cols-1 gap-10 pb-14 sm:grid-cols-2 lg:grid-cols-12">
-            {/* Brand Column */}
+            {/* Brand */}
             <div className="lg:col-span-4">
               <a
                 href="#inicio"
-                className="font-display text-3xl font-extrabold tracking-[0.06em] text-[#F6F1EA]"
+                className="inline-flex items-center gap-2.5"
+                aria-label="BRASA HOUSE — Inicio"
               >
-                BRASA HOUSE
+                <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#FF5A1F] text-[#1B1512]">
+                  <Flame className="h-5 w-5" aria-hidden="true" />
+                </span>
+                <span className="font-display text-[1.35rem] leading-none tracking-[0.02em] text-[#F7F1E7]">
+                  BRASA HOUSE
+                </span>
               </a>
-              <p className="mt-4 max-w-xs text-sm leading-relaxed text-[#F6F1EA]/68">
+              <p className="mt-4 max-w-xs text-sm leading-relaxed text-[#F7F1E7]/62">
                 Pollo a la brasa, hamburguesas smash, alitas glaseadas y combos pensados para encender cada reunión.
               </p>
-              <div className="mt-5 flex items-center gap-4 text-sm text-[#F6F1EA]/75">
-                <a
-                  href={`https://instagram.com`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1.5 transition-colors hover:text-[#FF5714]"
-                >
-                  <Instagram className="h-4 w-4" aria-hidden="true" />
-                  <span>{RESTAURANT_INFO.instagram}</span>
-                </a>
-              </div>
+              <a
+                href="https://instagram.com"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="mt-6 inline-flex h-10 items-center gap-2 rounded-full border border-[#F7F1E7]/15 px-4 text-sm font-medium text-[#F7F1E7]/80 transition-colors hover:border-[#FF5A1F] hover:text-[#FF7A42]"
+              >
+                <Instagram className="h-4 w-4" aria-hidden="true" />
+                <span>{RESTAURANT_INFO.instagram}</span>
+              </a>
             </div>
 
             {/* Address */}
             <div className="lg:col-span-3">
-              <h3 className="flex items-center gap-2 text-xs font-semibold tracking-[0.12em] text-[#FF5714]">
-                <MapPin className="h-3.5 w-3.5" aria-hidden="true" />
+              <h3 className="flex items-center gap-2 font-sans text-[13px] font-bold text-[#FF5A1F]">
+                <MapPin className="h-4 w-4" aria-hidden="true" />
                 <span>Dirección</span>
               </h3>
-              <p className="mt-3 text-sm leading-relaxed text-[#F6F1EA]/80">
+              <p className="mt-4 text-sm leading-relaxed text-[#F7F1E7]/78">
                 {RESTAURANT_INFO.address}
               </p>
-              <p className="mt-1 text-sm text-[#F6F1EA]/60">
-                {RESTAURANT_INFO.city}
-              </p>
+              <p className="mt-1 text-sm text-[#F7F1E7]/50">{RESTAURANT_INFO.city}</p>
             </div>
 
             {/* Hours */}
             <div className="lg:col-span-3">
-              <h3 className="flex items-center gap-2 text-xs font-semibold tracking-[0.12em] text-[#FF5714]">
-                <Clock className="h-3.5 w-3.5" aria-hidden="true" />
+              <h3 className="flex items-center gap-2 font-sans text-[13px] font-bold text-[#FF5A1F]">
+                <Clock className="h-4 w-4" aria-hidden="true" />
                 <span>Horarios</span>
               </h3>
-              <ul className="mt-3 space-y-1.5 text-sm text-[#F6F1EA]/80 tabular-nums">
+              <ul className="mt-4 space-y-2 text-sm text-[#F7F1E7]/78 tabular-nums">
                 <li>{RESTAURANT_INFO.hoursMonday}</li>
                 <li>{RESTAURANT_INFO.hoursWeekday}</li>
                 <li>{RESTAURANT_INFO.hoursWeekend}</li>
@@ -122,54 +194,69 @@ export function CtaAndFooter({ onOpenCart, cartCount }: CtaAndFooterProps) {
 
             {/* WhatsApp */}
             <div className="lg:col-span-2">
-              <h3 className="flex items-center gap-2 text-xs font-semibold tracking-[0.12em] text-[#FF5714]">
-                <Phone className="h-3.5 w-3.5" aria-hidden="true" />
+              <h3 className="flex items-center gap-2 font-sans text-[13px] font-bold text-[#FF5A1F]">
+                <Phone className="h-4 w-4" aria-hidden="true" />
                 <span>WhatsApp</span>
               </h3>
               <a
                 href={directWhatsappUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="mt-3 block text-sm font-semibold text-[#F6F1EA] transition-colors hover:text-[#FF5714] tabular-nums"
+                className="mt-4 block text-sm font-bold text-[#F7F1E7] transition-colors hover:text-[#FF7A42] tabular-nums"
               >
                 {RESTAURANT_INFO.whatsappDisplay}
               </a>
-              <p className="mt-2 text-xs text-[#F6F1EA]/55">
+              <p className="mt-2 break-all text-xs text-[#F7F1E7]/55">
                 {RESTAURANT_INFO.email}
               </p>
             </div>
           </div>
 
-          <div className="flex flex-col items-start justify-between gap-4 border-t border-[#F6F1EA]/12 pt-6 text-xs text-[#F6F1EA]/50 sm:flex-row sm:items-center">
+          {/* Oversized wordmark */}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none select-none overflow-hidden border-t border-[#F7F1E7]/10 pt-6"
+          >
+            <p className="whitespace-nowrap text-center font-display text-[clamp(2rem,9.8vw,9.2rem)] leading-[0.9] text-[#F7F1E7]/[0.06]">
+              BRASA HOUSE
+            </p>
+          </div>
+
+          <div className="flex flex-col items-start justify-between gap-4 border-t border-[#F7F1E7]/10 py-6 pb-28 text-xs text-[#F7F1E7]/55 sm:flex-row sm:items-center sm:pb-6 sm:pr-44">
             <p>© {new Date().getFullYear()} BRASA HOUSE. Todos los derechos reservados.</p>
-            <nav aria-label="Enlaces legales y rápidos" className="flex flex-wrap gap-5">
-              <a href="#inicio" className="transition-colors hover:text-[#F6F1EA]">
-                Inicio
-              </a>
-              <a href="#menu" className="transition-colors hover:text-[#F6F1EA]">
-                Menú
-              </a>
-              <a href="#promociones" className="transition-colors hover:text-[#F6F1EA]">
-                Promociones
-              </a>
-              <a href="#nosotros" className="transition-colors hover:text-[#F6F1EA]">
-                Nosotros
-              </a>
+            <nav aria-label="Enlaces rápidos" className="flex flex-wrap gap-5">
+              {FOOTER_LINKS.map((link) => (
+                <a
+                  key={link.href}
+                  href={link.href}
+                  className="transition-colors hover:text-[#F7F1E7]"
+                >
+                  {link.label}
+                </a>
+              ))}
             </nav>
           </div>
         </div>
       </footer>
 
-      {/* Subtle Floating WhatsApp Action */}
+      {/* Floating WhatsApp: appears once the hero is out of view */}
       <a
         href={directWhatsappUrl}
         target="_blank"
         rel="noopener noreferrer"
         aria-label="Ordenar por WhatsApp"
-        className="fixed right-5 bottom-5 z-30 inline-flex h-12 items-center gap-2 rounded-full bg-[#25D366] px-4 text-sm font-bold text-[#0E0E10] shadow-lg shadow-black/40 transition-transform duration-150 hover:scale-105 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F6F1EA] sm:px-5"
+        aria-hidden={!showFloat}
+        tabIndex={showFloat ? 0 : -1}
+        className={`fixed right-5 bottom-5 z-40 inline-flex h-13 items-center justify-center gap-2.5 rounded-full bg-[#25D366] px-0 text-sm font-bold text-[#0B2E1A] shadow-[0_16px_36px_-12px_rgba(0,0,0,0.75)] ring-1 ring-black/10 transition-[opacity,transform] duration-300 hover:scale-[1.03] sm:right-6 sm:bottom-6 sm:px-5 ${
+          showFloat
+            ? 'pointer-events-auto translate-y-0 opacity-100'
+            : 'pointer-events-none translate-y-3 opacity-0'
+        }`}
       >
-        <MessageCircle className="h-5 w-5 shrink-0" aria-hidden="true" />
-        <span className="hidden sm:inline whitespace-nowrap">WhatsApp</span>
+        <span className="flex h-13 w-13 items-center justify-center">
+          <MessageCircle className="h-5 w-5 shrink-0" aria-hidden="true" />
+        </span>
+        <span className="hidden pr-1 sm:inline">WhatsApp</span>
       </a>
     </>
   );
